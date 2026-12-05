@@ -1,4 +1,6 @@
 
+import os
+
 import matplotlib
 matplotlib.use('Agg')
 
@@ -144,3 +146,21 @@ def check_angles():
     reciprocating_pump = load_default_reciprocating_pump_setup(crank_angle = crank_angle)
     reciprocating_pump.number_points = 1023
     reciprocating_pump.get_cycles_boundary_data(acting_label="HE")
+
+
+def test_flow_rate_processing_does_not_require_write_access(monkeypatch):
+    reciprocating_pump = load_default_reciprocating_pump_setup()
+    reciprocating_pump.number_points = 1000
+    reciprocating_pump.max_frequency = 400
+
+    def raise_permission_error(*args, **kwargs):
+        raise PermissionError("Working directory is not writable")
+
+    monkeypatch.setattr(os, "makedirs", raise_permission_error)
+    monkeypatch.setattr(np, "savetxt", raise_permission_error)
+
+    freq, flow_rate = reciprocating_pump.process_FFT_of_volumetric_flow_rate(3, "out_flow")
+
+    assert freq is not None
+    assert flow_rate is not None
+    assert len(freq) == len(flow_rate) > 0
