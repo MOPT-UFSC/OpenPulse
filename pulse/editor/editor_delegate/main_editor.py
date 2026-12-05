@@ -1,8 +1,8 @@
+from copy import deepcopy
 from typing import TypeVar
 
 import numpy as np
 
-from pulse import app
 from pulse.editor.structures import (
     Arc,
     Bend,
@@ -21,6 +21,9 @@ from pulse.editor.structures import (
     TBeam,
     Valve,
 )
+from pulse.editor.structures.coupling_element import CouplingElement
+from pulse.interface import error_title
+from pulse.interface.user_input.project.print_message import PrintMessageInput
 from pulse.utils.math_utils import normalize
 
 from .editor import Editor
@@ -34,12 +37,19 @@ class MainEditor(Editor):
 
         self.next_border = list()
 
+        # False attaches branches directly to the junction point,
+        # without the CouplingElement correction.
+        self.correct_t_junction = True
+
     def add_structure_deltas(
         self,
         structure_type: t_structure,
         deltas: tuple[float, float, float],
+        correct_t_junction: bool = True,
         **kwargs,
     ) -> list[t_structure]:
+
+        self.correct_t_junction = correct_t_junction
 
         if not issubclass(structure_type, Structure):
             return list()
@@ -326,6 +336,22 @@ class MainEditor(Editor):
 
         return connections == 1
 
+    def _is_junction(self, point: Point) -> bool:
+        """
+        A junction is a point where two or more linear structures meet. Only
+        those need the coupling element correction.
+        """
+        connections = 0
+
+        for structure in self.pipeline.structures:
+            if not isinstance(structure,LinearStructure):
+                continue
+
+            if (point == structure.start) or (point == structure.end):
+                connections += 1
+
+        return connections >= 2
+
     def _add_generic_arc(self, structure_type: type[Arc], deltas: tuple[float, float, float], **kwargs):
         if not np.array(deltas).any():  # all zeros
             return []
@@ -361,28 +387,116 @@ class MainEditor(Editor):
 
         structures = list()
         for point in self.pipeline.selected_points:
-            structure = self._add_generic_linear_structure_to_point(
-                structure_type,
-                deltas,
-                point,
-                **kwargs,
-            )
-            structures.append(structure)
+            if self._is_junction(point) and self.correct_t_junction:
+                new_structures = self._add_corrected_t_junction(structure_type, deltas, point, **kwargs)
+            else:
+                new_structures = [
+                    self._add_generic_linear_structure_to_point(structure_type, deltas, point, **kwargs)
+                ]
+
+            structures.extend(new_structures)
+
         self.pipeline.main_editor._colapse_overloaded_bends()
         return structures
 
-    def _add_generic_linear_structure_to_point(
-        self,
-        structure_type: type[LinearStructure],
-        deltas: tuple[float, float, float],
-        point: Point,
-        **kwargs,
-    ):
+    def _add_generic_linear_structure_to_point(self, structure_type: type[LinearStructure], deltas: tuple[float, float, float], point: Point, **kwargs):
+
         next_point = Point(*(point.coords() + deltas))
         self.next_border.append(next_point)
         structure = structure_type(point, next_point, **kwargs)
         self.pipeline.add_structure(structure)
         return structure
+
+    def _add_corrected_t_junction(self, structure_type: type[LinearStructure], deltas: tuple[float, float, float], point: Point, **kwargs):
+        """
+        Creates a T-junction: a CouplingElement of length D/2 that shifts the
+        branch start away from the main pipe axis, plus the branch itself.
+        """
+        pipe_before, pipe_after = self._get_junction_pipes(point)
+
+        if pipe_before is None or pipe_after is None:
+            title = "Invalid T-junction"
+            message = "One of the pipes of the junction is 'None'."
+            PrintMessageInput([error_title, title, message])
+            return list()
+
+        if not self._has_matching_diameters(pipe_before, pipe_after):
+            title = "Mismatched diameters at the T-junction"
+            message = "The pipes joined at this point have diameters "
+            message += f"{pipe_before.diameter} and {pipe_after.diameter}. "
+            message += "Both must match to create a branch."
+            PrintMessageInput([error_title, title, message])
+            return list()
+
+
+        diameter = pipe_before.diameter
+        branch_direction = normalize(np.array(deltas, dtype=float))
+
+        coupling_element_length = diameter / 2
+        coupling_element_start = point
+        coupling_element_end = Point(*(point.coords() + branch_direction * coupling_element_length))
+
+        coupling_extra_info = self._coupling_extra_info(pipe_before, kwargs.get("extra_info", {}))
+        coupling_element = CouplingElement(coupling_element_start, coupling_element_end, extra_info=coupling_extra_info)
+        self.pipeline.add_structure(coupling_element)
+
+        branch_deltas = tuple(np.array(deltas, dtype=float) - np.array(coupling_element_end - coupling_element_start))
+        branch = self._add_generic_linear_structure_to_point(structure_type, branch_deltas, coupling_element_end, **kwargs)
+
+        return [coupling_element, branch]
+
+
+    def _get_junction_pipes(self, point: Point) -> tuple[Pipe | None, Pipe | None]:
+        """
+        Finds the two pipes joined at `point`: the one that ends there and the one
+        that starts there.
+
+        Returns
+        -------
+        tuple
+            (pipe_before, pipe_after). Either entry is None when no pipe matches.
+        """
+        pipe_before = None
+        pipe_after = None
+
+        for structure in self.pipeline.structures_of_type(Pipe):
+            if point not in structure.get_points():
+                continue
+
+            if point == structure.end:
+                pipe_before = structure
+
+            elif point == structure.start:
+                pipe_after = structure
+
+        return pipe_before, pipe_after
+
+    def _has_matching_diameters(self, pipe_before: Pipe, pipe_after: Pipe) -> bool:
+        return np.isclose(pipe_before.diameter, pipe_after.diameter)
+
+    def _coupling_extra_info(self, parent_pipe: Pipe, branch_extra_info: dict) -> dict:
+        header_direction = parent_pipe.end.coords() - parent_pipe.start.coords()
+        header_norm = np.linalg.norm(header_direction)
+        if header_norm > 0:
+            header_direction = (header_direction / header_norm).tolist()
+        else:
+            header_direction = None
+
+        return dict(
+            structural_element_type="coupling_element",
+            material_id=parent_pipe.extra_info.get("material_id"),
+            coupling_info=dict(
+                header=dict(
+                    cross_section_info=deepcopy(parent_pipe.extra_info.get("cross_section_info")),
+                    material_id=parent_pipe.extra_info.get("material_id"),
+                    direction=header_direction,
+                ),
+                branch=dict(
+                    cross_section_info=deepcopy(branch_extra_info.get("cross_section_info")),
+                    material_id=branch_extra_info.get("material_id"),
+                ),
+            ),
+        )
 
     def _colapse_overloaded_bends(self):
         """

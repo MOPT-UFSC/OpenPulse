@@ -309,7 +309,7 @@ class ReciprocatingPumpModel:
         output[N-index:] = data[:index]
         return output
 
-    def process_head_end_volumes_and_pressures(self, tdc=None, export_data=True):
+    def process_head_end_volumes_and_pressures(self, tdc=None, export_data=False):
 
         V0, A, h0 = self.get_clearance_data("HE")
 
@@ -434,7 +434,7 @@ class ReciprocatingPumpModel:
 
         return volumes, pressures, valves_info
 
-    def process_crank_end_volumes_and_pressures(self, tdc=None, export_data=True):
+    def process_crank_end_volumes_and_pressures(self, tdc=None, export_data=False):
 
         # print(f"Bulk modulus: {round(self.bulk_modulus, 6)} [Pa]")
 
