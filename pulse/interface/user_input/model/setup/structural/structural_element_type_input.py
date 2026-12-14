@@ -267,7 +267,7 @@ class StructuralElementTypeInput(StructuralElementTypeInput_UI):
 
         self.check_element_type_changes()
 
-        if self.comboBox_element_type.currentIndex() == AssignmentType.ALL_LINES:
+        if self.comboBox_selection.currentIndex() == AssignmentType.ALL_LINES:
             line_ids = app().project.model.mesh.lines_from_model
 
         else:
@@ -275,7 +275,15 @@ class StructuralElementTypeInput(StructuralElementTypeInput_UI):
             stop, line_ids = self.before_run.check_selected_ids(str_lines, "lines")
             if stop:
                 return
-            
+
+        special_types = ["valve", "expansion_joint", "coupling_element"]
+        line_ids = [
+            line_id for line_id in line_ids
+            if self.properties._get_property("structural_element_type", line_id=line_id) not in special_types
+        ]
+        if not line_ids:
+            return
+
         element_type = self.get_elementy_type()
 
         if self.comboBox_element_type.currentIndex() == ElementType.PIPE_1:
