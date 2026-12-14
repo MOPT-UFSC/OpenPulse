@@ -585,6 +585,7 @@ class ReciprocatingPumpInputs(AcousticNodesInput, ReciprocatingPumpInputs_UI):
         if np.remainder(T_selected, T_rev) == 0:
             T = T_selected
             df = 1 / T
+            i = int(round(T / T_rev))
         else:
             i = 0
             df = 1 / (T_rev)
@@ -656,6 +657,15 @@ class ReciprocatingPumpInputs(AcousticNodesInput, ReciprocatingPumpInputs_UI):
             )
 
         freq, flow_rate = self.pump_model.process_FFT_of_volumetric_flow_rate(self.N_rev, flow_label)
+
+        if freq is None or flow_rate is None:
+            self.hide()
+            title = "Error while processing the pump excitation"
+            message = "The volumetric flow rate could not be processed. "
+            message += "Check the pump parameters and try again."
+            PrintMessageInput([error_title, title, message])
+            app().main_window.set_input_widget(self)
+            return
 
         vv_data = np.array([freq, np.real(flow_rate), np.imag(flow_rate)]).T
         table_name = f"pump_excitation_{connection_type}_node_{node_id}"

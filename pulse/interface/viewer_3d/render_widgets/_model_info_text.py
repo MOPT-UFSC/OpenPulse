@@ -347,7 +347,7 @@ def cross_section_info_text(
 
             info_text += str(tree)
 
-    elif structural_element_type == "beam_1":
+    elif structural_element_type == "beam_1" and cross_section is not None:
         area = cross_section.area
         I_yy = cross_section.second_moment_area_y
         I_zz = cross_section.second_moment_area_z
@@ -365,7 +365,7 @@ def cross_section_info_text(
 
         info_text += str(tree)
 
-    elif structural_element_type == "pipe_1":
+    elif structural_element_type == "pipe_1" and cross_section is not None:
 
         tree = TreeInfo("cross section")
         tree.add_item("Section type", cross_section.section_type_label, "")

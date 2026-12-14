@@ -1853,7 +1853,12 @@
                </item>
                <item>
                 <property name="text">
-                 <string>Rigid Element</string>
+                 <string>Coupling Element</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string>Uncorrected Branch</string>
                 </property>
                </item>
               </widget>

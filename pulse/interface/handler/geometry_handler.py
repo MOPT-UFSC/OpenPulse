@@ -15,7 +15,7 @@ from pulse.editor.structures import (
     Structure,
     Valve,
 )
-from pulse.editor.structures.rigid_element import RigidElement
+from pulse.editor.structures.coupling_element import CouplingElement
 from pulse.interface import error_title, warning_title
 from pulse.interface.user_input.numeric_checks.unit_utilities import convert_length_unit
 from pulse.interface.user_input.project.print_message import PrintMessageInput
@@ -100,11 +100,6 @@ class GeometryHandler:
 
         # cad.remove_all_duplicates()
         cad.synchronize()
-
-        # Apply per-structure mesh constraints
-        for structure in self.project.pipeline.structures:
-            if isinstance(structure, RigidElement):
-                structure.define_gmsh_mesh_constraints()
 
         if gmsh_gui:
             gmsh.option.setNumber('General.FltkColorScheme', 1)
@@ -583,6 +578,7 @@ class GeometryHandler:
         pulsation_damper_info = dict()
         valve_info = dict()
         expansion_joint_info = dict()
+        coupling_info = dict()
 
         tags = self.get_structures_tags()
 
@@ -628,6 +624,9 @@ class GeometryHandler:
             if "expansion_joint_info" in structure.extra_info.keys():
                 expansion_joint_info[tag] = structure.extra_info["expansion_joint_info"]
 
+            if "coupling_info" in structure.extra_info.keys():
+                coupling_info[tag] = structure.extra_info["coupling_info"]
+
             if "valve_info" in structure.extra_info.keys():
                 valve_info[tag] = structure.extra_info["valve_info"]
 
@@ -666,6 +665,9 @@ class GeometryHandler:
         for line_id, ej_data in expansion_joint_info.items():
             self.project.model.properties._set_line_property("expansion_joint_info", ej_data, line_ids=line_id)
 
+        for line_id, c_info in coupling_info.items():
+            self.project.model.properties._set_line_property("coupling_info", c_info, line_ids=line_id)
+
         for line_id, valve_data in valve_info.items():
             self.project.model.properties._set_line_property("valve_info", valve_data, line_ids=line_id)
 
@@ -701,7 +703,7 @@ class GeometryHandler:
             data["corner_coords"] = get_data(structure.corner.coords())
             data["curvature_radius"] = np.round(structure.curvature_radius, 8)
 
-        elif isinstance(structure, Pipe | Beam | Reducer | Flange | Valve | ExpansionJoint | RigidElement):
+        elif isinstance(structure, Pipe | Beam | Reducer | Flange | Valve | ExpansionJoint | CouplingElement):
             data["structure_name"] = structure.name()
             data["start_coords"] = get_data(structure.start.coords())
             data["end_coords"] = get_data(structure.end.coords())
